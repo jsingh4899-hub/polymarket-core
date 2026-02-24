@@ -50,20 +50,27 @@ export async function GET(req: Request) {
 
   // Adjustable parameters
   const threshold = Number(searchParams.get("threshold") ?? "0.9");
-  const limit = Number(searchParams.get("limit") ?? "10");
-  const minVolume = Number(searchParams.get("minVolume") ?? "10000");
+  const limit = Number(searchParams.get("limit") ?? "100");
+  const minVolume = Number(searchParams.get("minVolume") ?? "100000");
   const minLiquidity = Number(searchParams.get("minLiquidity") ?? "10000");
   const excludeRestricted =
     (searchParams.get("excludeRestricted") ?? "true") !== "false";
   const uniqueByGroup =
     (searchParams.get("uniqueByGroup") ?? "true") !== "false";
 
-  // Pull a larger pool than we display
-  const upstreamLimit = 300;
+  // Pagination settings: scan more of Polymarket to find enough matches
+const pageSize = 200;           // how many markets per request
+const maxScan = 5000;           // total markets to scan before stopping (safety cap)
+let offset = 0;
 
+const allMatches: any[] = [];
+const seen = new Set<string>(); // reuse your dedupe logic while scanning
+
+while (offset < maxScan && allMatches.length < limit) {
   const url =
     `https://gamma-api.polymarket.com/markets` +
-    `?limit=${upstreamLimit}` +
+    `?limit=${pageSize}` +
+    `&offset=${offset}` +
     `&closed=false&active=true`;
 
   const res = await fetch(url, {
@@ -73,15 +80,17 @@ export async function GET(req: Request) {
 
   if (!res.ok) {
     return NextResponse.json(
-      { error: "Failed to fetch Polymarket markets" },
+      { error: "Failed to fetch Polymarket markets", status: res.status },
       { status: 500 }
     );
   }
 
   const raw: Market[] = await res.json();
+  if (!raw.length) break; // no more data
 
-  const transformed = raw
+  const transformedPage = raw
     .map((m) => {
+      // --- keep your existing map() logic exactly as-is ---
       const outcomes = parseJsonArray(m.outcomes);
       const prices = parseNumberArray(m.outcomePrices);
 
@@ -135,6 +144,7 @@ export async function GET(req: Request) {
       };
     })
     .filter((m) => {
+      // --- keep your existing filter logic exactly as-is ---
       if (m.closed) return false;
       if (!m.active) return false;
       if (m.volumeNum < minVolume) return false;
@@ -143,18 +153,12 @@ export async function GET(req: Request) {
       const isOneSided = m.maxProb >= threshold;
       if (!isOneSided) return false;
 
-      // Keeping excludeRestricted param in response (unchanged),
-      // but NOT filtering on it here (as you requested earlier).
       return true;
-    })
-    .sort((a, b) => b.volumeNum - a.volumeNum);
+    });
 
-  // Optional: avoid returning multiple markets from same event group
-  const seen = new Set<string>();
-  const final = [];
-
-  for (const m of transformed) {
-    if (final.length >= limit) break;
+  // Add to matches, applying your uniqueByGroup logic as we go
+  for (const m of transformedPage) {
+    if (allMatches.length >= limit) break;
 
     if (uniqueByGroup) {
       const key =
@@ -166,19 +170,21 @@ export async function GET(req: Request) {
       seen.add(key);
     }
 
-    final.push(m);
+    allMatches.push(m);
   }
 
-  return NextResponse.json({
-    count: final.length,
-    params: {
-      threshold,
-      limit,
-      minVolume,
-      minLiquidity,
-      excludeRestricted,
-      uniqueByGroup,
-    },
-    markets: final,
-  });
+  offset += pageSize;
+}
+
+// Final sort stays the same: trending by volume
+allMatches.sort((a, b) => b.volumeNum - a.volumeNum);
+
+// Return up to limit
+const final = allMatches.slice(0, limit);
+
+return NextResponse.json({
+  count: final.length,
+  params: { threshold, limit, minVolume, minLiquidity, excludeRestricted, uniqueByGroup },
+  markets: final,
+});
 }
