@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 type Market = {
   id: string;
+  conditionId?: string;
   question?: string;
   title?: string;
   slug?: string;
@@ -50,8 +51,8 @@ export async function GET(req: Request) {
   // Adjustable parameters
   const threshold = Number(searchParams.get("threshold") ?? "0.9");
   const limit = Number(searchParams.get("limit") ?? "10");
-  const minVolume = Number(searchParams.get("minVolume") ?? "0");
-  const minLiquidity = Number(searchParams.get("minLiquidity") ?? "0");
+  const minVolume = Number(searchParams.get("minVolume") ?? "10000");
+  const minLiquidity = Number(searchParams.get("minLiquidity") ?? "10000");
   const excludeRestricted =
     (searchParams.get("excludeRestricted") ?? "true") !== "false";
   const uniqueByGroup =
@@ -84,29 +85,50 @@ export async function GET(req: Request) {
       const outcomes = parseJsonArray(m.outcomes);
       const prices = parseNumberArray(m.outcomePrices);
 
-      const volumeNum =
-        typeof m.volumeNum === "number"
-          ? m.volumeNum
-          : asNumber(m.volume);
+      const maxProb = prices.length ? Math.max(...prices) : 0;
+      const minProb = prices.length ? Math.min(...prices) : 0;
 
+      const favoredIndex = prices.length ? prices.indexOf(maxProb) : -1;
+      const underdogIndex = prices.length ? prices.indexOf(minProb) : -1;
+
+      const favoredOutcome =
+        favoredIndex >= 0 ? outcomes[favoredIndex] ?? null : null;
+      const underdogOutcome =
+        underdogIndex >= 0 ? outcomes[underdogIndex] ?? null : null;
+
+      const marketUrl = m.slug
+        ? `https://polymarket.com/market/${m.slug}`
+        : null;
+
+      const volumeNum =
+        typeof m.volumeNum === "number" ? m.volumeNum : asNumber(m.volume);
       const liquidityNum =
         typeof m.liquidityNum === "number"
           ? m.liquidityNum
           : asNumber(m.liquidity);
 
-      const maxProb = prices.length ? Math.max(...prices) : 0;
-
       return {
         id: m.id,
+        conditionId: m.conditionId ?? null,
         question: m.question ?? m.title ?? "(no question)",
         slug: m.slug ?? "",
+        marketUrl,
         marketGroup: m.marketGroup ?? null,
+
         outcomes,
         outcomePrices: prices,
+
         maxProb,
+        minProb,
+        favoredIndex,
+        underdogIndex,
+        favoredOutcome,
+        underdogOutcome,
+
         volumeNum,
         liquidityNum,
         endDate: m.endDate ?? null,
+
         restricted: !!m.restricted,
         active: m.active !== false,
         closed: !!m.closed,
@@ -117,7 +139,12 @@ export async function GET(req: Request) {
       if (!m.active) return false;
       if (m.volumeNum < minVolume) return false;
       if (m.liquidityNum < minLiquidity) return false;
-      if (m.maxProb < threshold) return false;
+
+      const isOneSided = m.maxProb >= threshold;
+      if (!isOneSided) return false;
+
+      // Keeping excludeRestricted param in response (unchanged),
+      // but NOT filtering on it here (as you requested earlier).
       return true;
     })
     .sort((a, b) => b.volumeNum - a.volumeNum);
@@ -130,7 +157,11 @@ export async function GET(req: Request) {
     if (final.length >= limit) break;
 
     if (uniqueByGroup) {
-      const key = m.marketGroup != null ? String(m.marketGroup) : m.slug;
+      const key =
+        m.marketGroup != null
+          ? String(m.marketGroup)
+          : (m.conditionId ?? m.slug ?? m.id);
+
       if (seen.has(key)) continue;
       seen.add(key);
     }
