@@ -54,15 +54,17 @@ function formatDate(iso?: string | null) {
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" });
 }
-
+function formatUrlDisplay(url: string) {
+  // display a readable URL without protocol
+  return url.replace(/^https?:\/\//, "").replace(/^www\./, "");
+}
 export default function Page() {
   // Controls
-  const [threshold, setThreshold] = useState(0.9);
-  const [limit, setLimit] = useState(20);
-  const [minVolume, setMinVolume] = useState(1000);
-  const [minLiquidity, setMinLiquidity] = useState(1000);
-  const [includeRestricted, setIncludeRestricted] = useState(true);
-  const [uniqueByGroup, setUniqueByGroup] = useState(true);
+const threshold = 0.9; // fixed (no UI)
+const [limit, setLimit] = useState(20);
+const [minVolume, setMinVolume] = useState(1000);
+const [includeRestricted, setIncludeRestricted] = useState(true);
+const [uniqueByGroup, setUniqueByGroup] = useState(true);
 
   // Data state
   const [data, setData] = useState<ApiResponse | null>(null);
@@ -74,7 +76,6 @@ export default function Page() {
     params.set("threshold", String(threshold));
     params.set("limit", String(limit));
     params.set("minVolume", String(minVolume));
-    params.set("minLiquidity", String(minLiquidity));
 
     // Your backend currently DOES NOT filter on excludeRestricted anymore.
     // We keep the param for future-proofing, but we will filter locally for UX.
@@ -82,7 +83,7 @@ export default function Page() {
 
     params.set("uniqueByGroup", uniqueByGroup ? "true" : "false");
     return params.toString();
-  }, [threshold, limit, minVolume, minLiquidity, includeRestricted, uniqueByGroup]);
+  }, [threshold, limit, minVolume, includeRestricted, uniqueByGroup]);
 
   async function load() {
     setLoading(true);
@@ -137,15 +138,6 @@ export default function Page() {
       </header>
 
       <section className="controls">
-        <div className="control">
-          <label>Threshold</label>
-          <select value={threshold} onChange={(e) => setThreshold(Number(e.target.value))}>
-            <option value={0.8}>80/20</option>
-            <option value={0.85}>85/15</option>
-            <option value={0.9}>90/10</option>
-            <option value={0.95}>95/5</option>
-          </select>
-        </div>
 
         <div className="control">
           <label>Limit</label>
@@ -168,18 +160,6 @@ export default function Page() {
             onChange={(e) => setMinVolume(Number(e.target.value))}
           />
         </div>
-
-        <div className="control">
-          <label>Min Liquidity</label>
-          <input
-            type="number"
-            min={0}
-            step={100}
-            value={minLiquidity}
-            onChange={(e) => setMinLiquidity(Number(e.target.value))}
-          />
-        </div>
-
         <div className="toggle">
           <input
             id="restricted"
@@ -212,55 +192,60 @@ export default function Page() {
       )}
 
       <main className="grid">
-        {(data?.markets ?? []).map((m) => (
-          <a
-            key={m.id}
-            className="card"
-            href={m.marketUrl ?? `https://polymarket.com/market/${m.slug}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <div className="cardTop">
-              <div className="q">{m.question}</div>
-              {m.restricted && <span className="tag">Restricted</span>}
-            </div>
+        {(data?.markets ?? []).map((m) => {
+  const href = m.marketUrl ?? `https://polymarket.com/market/${m.slug}`;
+ const hrefDisplay = href
+  .replace(/^https?:\/\//, "")
+  .replace(/^www\./, "");
+  return (
+    <a
+      key={m.id}
+      className="card"
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+    >
+     <div className="cardHeader">
+  <div className="question">{m.question}</div>
 
-            <div className="row">
-              <div className="metric">
-                <div className="metricLabel">Favored</div>
-                <div className="metricValue">
-                  {m.favoredOutcome ?? "-"} <span className="muted">{formatPct(m.maxProb)}</span>
-                </div>
-              </div>
-              <div className="metric">
-                <div className="metricLabel">Underdog</div>
-                <div className="metricValue">
-                  {m.underdogOutcome ?? "-"} <span className="muted">{formatPct(m.minProb)}</span>
-                </div>
-              </div>
-            </div>
+  <div className="badges">
+    {m.restricted ? <span className="badge badgeWarn">Restricted</span> : null}
+    <span className="badge badgeSoft">Ends {formatDate(m.endDate)}</span>
+  </div>
+</div>
 
-            <div className="row row3">
-              <div className="chip">
-                <div className="chipLabel">Volume</div>
-                <div className="chipValue">{formatCompact(m.volumeNum)}</div>
-              </div>
-              <div className="chip">
-                <div className="chipLabel">Liquidity</div>
-                <div className="chipValue">{formatCompact(m.liquidityNum)}</div>
-              </div>
-              <div className="chip">
-                <div className="chipLabel">End</div>
-                <div className="chipValue">{formatDate(m.endDate)}</div>
-              </div>
-            </div>
+<div className="outcomes">
+  <div className="outcomeLine">
+    <span className="outcomeName favored">{m.favoredOutcome}</span>
+    <span className="outcomePct">{formatPct(m.maxProb)}</span>
+  </div>
 
-            <div className="foot">
-              <span className="mono">id: {m.id}</span>
-              <span className="mono">{m.slug}</span>
-            </div>
+  <div className="outcomeLine">
+    <span className="outcomeName underdog">{m.underdogOutcome}</span>
+    <span className="outcomePct">{formatPct(m.minProb)}</span>
+  </div>
+</div>
+
+<div className="metaRow">
+  <div className="metaItem">
+    <span className="metaLabel">Vol</span>
+    <span className="metaValue">{formatCompact(m.volumeNum)}</span>
+  </div>
+
+  <div className="metaItem">
+    <span className="metaLabel">Liq</span>
+    <span className="metaValue">{formatCompact(m.liquidityNum)}</span>
+  </div>
+
+  <div className="metaItem metaLink" title={href}>
+    <span className="metaLabel">Market</span>
+    <span className="metaValue mono">{hrefDisplay}</span>
+    <span className="metaArrow" aria-hidden>↗</span>
+  </div>
+</div>
           </a>
-        ))}
+        );
+})}
       </main>
 
       <footer className="footer">
@@ -272,6 +257,121 @@ export default function Page() {
       </footer>
 
       <style jsx>{`
+      .cardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.question {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.badge {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  opacity: 0.9;
+}
+
+.badgeSoft {
+  background: rgba(120, 160, 255, 0.10);
+  border-color: rgba(120, 160, 255, 0.22);
+}
+
+.badgeWarn {
+  background: rgba(255, 120, 140, 0.12);
+  border-color: rgba(255, 120, 140, 0.25);
+}
+
+.outcomes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.outcomeLine {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.outcomeName {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outcomePct {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.favored {
+  color: #6ee7ff;
+}
+
+.underdog {
+  color: #ff9fb0;
+}
+
+.metaRow {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 10px;
+  align-items: center;
+}
+
+.metaItem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  min-width: 0;
+}
+
+.metaLabel {
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.metaValue {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.metaLink {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.metaArrow {
+  opacity: 0.7;
+}
         .shell {
           max-width: 1100px;
           margin: 0 auto;
@@ -407,20 +507,28 @@ export default function Page() {
         }
 
         .card {
-          display: block;
-          text-decoration: none;
-          color: inherit;
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+          padding: 18px;
           border-radius: 18px;
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          background: rgba(255, 255, 255, 0.04);
-          padding: 14px;
-          transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
-        }
-        .card:hover {
-          transform: translateY(-2px);
-          background: rgba(255, 255, 255, 0.06);
-          border-color: rgba(255, 255, 255, 0.22);
-        }
+          background: linear-gradient(
+            145deg,
+          rgba(25, 25, 35, 0.9),
+          rgba(15, 15, 25, 0.9)
+          );
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.2s ease;
+            text-decoration: none;
+            color: inherit;
+            backdrop-filter: blur(8px);
+  }
+
+.card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(120, 160, 255, 0.4);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
 
         .cardTop {
           display: flex;
